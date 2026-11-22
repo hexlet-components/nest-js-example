@@ -1,94 +1,46 @@
 import "dotenv/config";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { expect, it } from "vitest";
-import { verifyPassword } from "../src/auth/password.js";
 const run = promisify(execFile);
-it("upgrades existing projects and tasks without replacing their records", async () => {
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
-  await client.connect();
-  const namespace = `migration_${randomUUID().replaceAll("-", "")}`;
-  const projectId = randomUUID(),
-    taskId = randomUUID(),
-    orphanId = randomUUID(),
-    legacyId = randomUUID();
+
+it("applies every migration to an empty database", { timeout: 30000 }, async () => {
+  const name = `migration_${randomUUID().replaceAll("-", "")}`;
+  const admin = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(process.env.DATABASE_URL!);
+  url.pathname = `/${name}`;
+  const client = new pg.Client({ connectionString: url.toString() });
   try {
-    await client.query(`CREATE SCHEMA ${namespace}`);
-    await client.query(`SET search_path TO ${namespace}`);
-    await client.query(`CREATE TABLE projects (id UUID PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '');
-   CREATE TABLE tasks (id UUID PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'todo',project_id UUID REFERENCES projects(id) ON DELETE RESTRICT)`);
-    await client.query("INSERT INTO projects(id,name)VALUES($1,$2)", [
-      projectId,
-      "Existing project",
-    ]);
-    await client.query("INSERT INTO tasks(id,title,project_id)VALUES($1,$2,$3),($4,$5,NULL)", [
-      taskId,
-      "Existing task",
-      projectId,
-      orphanId,
-      "Task without project",
-    ]);
-    await client.query(
-      await readFile(new URL("../migrations/prepare-users.sql", import.meta.url), "utf8"),
-    );
-    const databaseUrl = new URL(process.env.DATABASE_URL!);
-    databaseUrl.searchParams.set("options", `-c search_path=${namespace}`);
-    const { stdout } = await run(process.execPath, ["dist/seed-owner.js"], {
-      env: {
-        ...process.env,
-        DATABASE_URL: databaseUrl.toString(),
-        OWNER_EMAIL: "assigned@example.com",
-        OWNER_PASSWORD: "designated-owner-password",
-      },
+    await run(process.execPath, ["node_modules/drizzle-kit/bin.cjs", "migrate"], {
+      env: { ...process.env, DATABASE_URL: url.toString() },
     });
-    const ownerId = stdout.trim();
-    expect(ownerId).toMatch(/^[a-f0-9-]{36}$/);
-    const owner = await client.query<{ password_hash: string }>(
-      "SELECT password_hash FROM users WHERE id=$1",
-      [ownerId],
+    await client.connect();
+    const columns = await client.query(
+      "SELECT table_name,column_name,is_nullable FROM information_schema.columns WHERE table_schema='public' AND column_name IN ('owner_id','project_id') ORDER BY table_name",
     );
-    expect(await verifyPassword(owner.rows[0]!.password_hash, "designated-owner-password")).toBe(
-      true,
-    );
-    const script = await readFile(
-      new URL("../migrations/assign-owners.sql", import.meta.url),
-      "utf8",
-    );
-    // psql substitutes these two UUID variables before submitting the same SQL.
-    await client.query(
-      script
-        .replaceAll(":'owner_id'", `'${ownerId}'`)
-        .replaceAll(":'legacy_project_id'", `'${legacyId}'`),
-    );
-    const projects = await client.query("SELECT id,name,owner_id FROM projects ORDER BY name");
-    expect(projects.rows).toContainEqual({
-      id: projectId,
-      name: "Existing project",
-      owner_id: ownerId,
-    });
-    expect(projects.rows).toContainEqual({
-      id: legacyId,
-      name: "Imported tasks",
-      owner_id: ownerId,
-    });
-    const tasks = await client.query("SELECT id,title,project_id FROM tasks ORDER BY title");
-    expect(tasks.rows).toEqual([
-      { id: taskId, title: "Existing task", project_id: projectId },
-      { id: orphanId, title: "Task without project", project_id: legacyId },
+    expect(columns.rows).toEqual([
+      { table_name: "projects", column_name: "owner_id", is_nullable: "NO" },
+      { table_name: "tasks", column_name: "project_id", is_nullable: "NO" },
     ]);
-    const constraints = await client.query(
-      "SELECT column_name,is_nullable FROM information_schema.columns WHERE table_schema=$1 AND ((table_name='projects' AND column_name='owner_id')OR(table_name='tasks'AND column_name='project_id'))",
-      [namespace],
+    const user = await client.query<{ id: string }>(
+      "INSERT INTO users(email,password_hash)VALUES('ada@example.com','hash')RETURNING id",
     );
-    expect(constraints.rows).toHaveLength(2);
-    for (const column of constraints.rows) expect(column.is_nullable).toBe("NO");
+    const project = await client.query<{ id: string }>(
+      "INSERT INTO projects(name,owner_id)VALUES('Learning',$1)RETURNING id",
+      [user.rows[0]!.id],
+    );
+    await expect(
+      client.query("INSERT INTO tasks(title,status,project_id)VALUES('Task','unknown',$1)", [
+        project.rows[0]!.id,
+      ]),
+    ).rejects.toMatchObject({ code: "23514", constraint: "tasks_status_check" });
   } finally {
-    await client.query("ROLLBACK");
-    await client.query("SET search_path TO public");
-    await client.query(`DROP SCHEMA IF EXISTS ${namespace} CASCADE`);
     await client.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.end();
   }
 });

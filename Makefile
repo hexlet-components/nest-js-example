@@ -1,4 +1,4 @@
-.PHONY: install env setup dev start build typecheck test lint lint-fix check ci db-up db-down db-migrate db-migrate-test db-seed-owner
+.PHONY: install env setup dev start build typecheck test lint lint-fix check ci db-up db-down db-migrate db-migrate-test
 
 install:
 	pnpm install --frozen-lockfile
@@ -45,6 +45,3 @@ db-migrate:
 
 db-migrate-test:
 	pnpm run db:migrate:test
-
-db-seed-owner:
-	pnpm --silent run db:seed-owner

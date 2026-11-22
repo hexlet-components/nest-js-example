@@ -68,9 +68,7 @@ export class TasksService {
       error instanceof DrizzleQueryError &&
       error.cause instanceof DatabaseError &&
       error.cause.code === "23503" &&
-      ["tasks_project_id_fkey", "tasks_project_id_projects_id_fk"].includes(
-        error.cause.constraint ?? "",
-      )
+      error.cause.constraint === "tasks_project_id_projects_id_fk"
     ) {
       throw new NotFoundException("Project not found");
     }
