@@ -1,3 +1,20 @@
+<div align="center">
+
+<a href="https://hexlet.io/?utm_source=github&utm_medium=link&utm_campaign=nest-js-example">
+    <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Hexlet/brand-assets/master/images/svg/hexlet_wordmark_white_rus.svg">
+        <img src="https://raw.githubusercontent.com/Hexlet/brand-assets/master/images/svg/hexlet_wordmark_primary_rus.svg" alt="Хекслет" height="64">
+    </picture>
+</a>
+
+# Менеджер проектов и задач на NestJS
+
+[![Check](https://github.com/hexlet-components/nest-js-example/actions/workflows/check.yml/badge.svg)](https://github.com/hexlet-components/nest-js-example/actions/workflows/check.yml)
+
+</div>
+
+Проект создаёт и поддерживает команда [Хекслета](https://hexlet.io/?utm_source=github&utm_medium=link&utm_campaign=nest-js-example), образовательного проекта.
+
 Менеджер проектов и задач показывает разработку REST API на NestJS. Приложение сохраняет данные в PostgreSQL через Drizzle, регистрирует пользователей, выдаёт JWT и ограничивает доступ владельцем проекта. Входные и выходные контракты описаны схемами Zod, из них Nest формирует OpenAPI.
 
 Пример используется в [курсе NestJS Хекслета](https://ru.hexlet.io/courses/js-nest).
